@@ -2,7 +2,7 @@
 
 ## Docker 部署
 
-在仓库根目录运行以下命令。
+先在仓库根目录的 `.env` 设置 `FOLD_DESK_PASSWORD`。用户名默认为 `admin`，可用 `FOLD_DESK_USERNAME` 修改。保存后在仓库根目录运行以下命令。
 
 ```sh
 docker compose up -d --build --wait
@@ -12,7 +12,9 @@ docker compose up -d --build --wait
 
 ## Windows 启动
 
-在 Windows 64 位电脑上安装 Python 3.12，双击根目录的「启动拆图工作台.cmd」。首次运行会安装 Python 依赖，默认在本机打开 http://127.0.0.1:8765。打开工作台后，上传自己的 STEP 或 STP 文件开始拆图。
+首次启动前，在 Windows 的「编辑账户的环境变量」中设置用户变量 `FOLD_DESK_PASSWORD`。用户名默认为 `admin`，可用用户变量 `FOLD_DESK_USERNAME` 修改。
+
+在 Windows 64 位电脑上安装 Python 3.12，双击根目录的「启动拆图工作台.cmd」。首次运行会安装 Python 依赖，默认在本机打开 http://127.0.0.1:8765。登录后，上传自己的 STEP 或 STP 文件开始拆图。
 
 工单、源文件、审核记录和签发包默认保存在本机的 web/data/。可用 FOLD_DESK_DATA 指定其他数据目录，用 FOLD_DESK_PORT 指定端口。
 

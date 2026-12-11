@@ -12,6 +12,8 @@
 !web/native_unfold.FCMacro
 !web/static/
 !web/static/**
+!web/templates/
+!web/templates/login.html
 !web/dwg_bridge/
 !web/dwg_bridge/DrawingBridge.cs
 !web/dwg_bridge/DrawingBridge.csproj

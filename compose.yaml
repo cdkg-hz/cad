@@ -5,6 +5,9 @@ services:
       context: .
     init: true
     restart: unless-stopped
+    environment:
+      FOLD_DESK_USERNAME: "${FOLD_DESK_USERNAME:-admin}"
+      FOLD_DESK_PASSWORD: "${FOLD_DESK_PASSWORD:?Set FOLD_DESK_PASSWORD before starting the workbench}"
     ports:
       - "127.0.0.1:${FOLD_DESK_PORT:-8765}:8765"
     volumes:

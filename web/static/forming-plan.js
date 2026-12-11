@@ -461,7 +461,7 @@ async function openFormingPlan(part){
   }
 
   async function request(method,path='',payload){
-    const response=await fetch(endpoint+path,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    const response=await workbenchFetch(endpoint+path,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
     const json=await response.json();
     if(!response.ok){
       const error=Error(json.error||'操作失败，请重试。');

@@ -46,6 +46,7 @@ import guided_press
 import batch_process
 import job_lifecycle
 import assembly_groups
+import workbench_auth
 from bend_parameters import RIGHT_ANGLE, deduction_allowance
 from cad_runtime import EVIDENCE_ROOT
 from intake_parts import sheet_recognition
@@ -151,7 +152,7 @@ def guide(job, part):
             f'<p>工艺备注　{esc(part.get("note") or "无附加备注")}</p>')
 
 
-def create_app(data=None, synchronous=False):
+def create_app(data=None, synchronous=False, *, login_credentials=None):
     root = Path(data or os.environ.get('FOLD_DESK_DATA',HERE/'data')).resolve()
     root.mkdir(exist_ok=True,parents=True)
     app = Flask(__name__,static_folder='static',static_url_path='/static')
@@ -683,6 +684,9 @@ def create_app(data=None, synchronous=False):
         if request.method not in ('GET','HEAD','OPTIONS') and origin and urlsplit(origin).netloc!=request.host:
             abort(403,'请从工作台页面提交。')
 
+    if login_credentials is not None:
+        workbench_auth.register(app, login_credentials)
+
     @app.errorhandler(HTTPException)
     def error(exc):
         if exc.code==413:
@@ -696,7 +700,8 @@ def create_app(data=None, synchronous=False):
 
     @app.get('/api/health')
     def health():
-        return jsonify(app='fold-desk',drawing_workflow=1,work_version=engine)
+        return jsonify(app='fold-desk',drawing_workflow=1,work_version=engine,
+                       login_required=login_credentials is not None)
 
     @app.get('/api/rules')
     def ruleset():
@@ -1496,7 +1501,9 @@ def create_app(data=None, synchronous=False):
 
 if __name__=='__main__':
     from waitress import serve
+    credentials = workbench_auth.credentials_from_environment()
     host = os.environ.get('FOLD_DESK_HOST', '127.0.0.1')
     port = int(os.environ.get('FOLD_DESK_PORT',8765))
+    app = create_app(login_credentials=credentials)
     print(f'http://{host}:{port}',flush=True)
-    serve(create_app(),host=host,port=port,max_request_body_size=BATCH_LIMIT,threads=6)
+    serve(app,host=host,port=port,max_request_body_size=BATCH_LIMIT,threads=6)

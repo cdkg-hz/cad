@@ -4,13 +4,20 @@
 
 ## 一键启动
 
-在仓库根目录运行以下命令。
+在仓库根目录创建 `.env`，将 `FOLD_DESK_PASSWORD` 的空值填为你自行设置的固定密码。用户名默认为 `admin`，可通过 `FOLD_DESK_USERNAME` 修改。
+
+```dotenv
+FOLD_DESK_USERNAME=admin
+FOLD_DESK_PASSWORD=''
+```
+
+保存配置后，在仓库根目录运行以下命令。
 
 ```sh
 docker compose up -d --build --wait
 ```
 
-命令成功后打开 [折序工作台](http://127.0.0.1:8765)。端口被本机 Windows 工作台或其他软件占用时，在仓库根目录的 `.env` 中填写 `FOLD_DESK_PORT=8876`，再运行同一命令并访问 [8876 端口](http://127.0.0.1:8876)。
+命令成功后，用配置的固定账号和密码登录 [折序工作台](http://127.0.0.1:8765)。会话有效期为 12 小时。更换账号或密码时更新 `.env`，再运行同一个启动命令。端口被本机 Windows 工作台或其他软件占用时，在 `.env` 中填写 `FOLD_DESK_PORT=8876`，再运行启动命令并访问 [8876 端口](http://127.0.0.1:8876)。
 
 容器默认只向宿主机回环地址发布端口。远程服务器可在客户端运行 `ssh -N -L 8765:127.0.0.1:8765 用户名@服务器地址`，然后打开本机 8765 端口。工作台沿用本地使用模式，部署在服务器时请通过受控入口访问。
 
@@ -20,7 +27,7 @@ docker compose logs -f --tail=100 workbench
 docker compose down
 ```
 
-`down` 会停止服务并保留数据卷。更新项目源码后再次执行启动命令即可重建镜像。建议升级前先备份。
+`down` 会停止服务并保留数据卷。更新项目源码后再次执行启动命令即可重建镜像。建议升级前先备份。升级后如果旧工单显示使用较早版本的计算结果，按页面提示重算后继续处理。
 
 ## 持久化、备份与迁移
 
@@ -69,13 +76,14 @@ services:
 ```sh
 docker compose config -q
 docker compose ps
-docker compose exec workbench python -m unittest -v test_cad_runtime test_native_unfold.NativeFixture.test_native_uses_exact_nearby_angles_and_preserves_legacy_rule_tolerance test_production_export.ProductionExportTest test_issue_flow
+docker compose exec workbench python -m unittest -v test_cad_runtime test_native_unfold.NativeFixture.test_native_uses_exact_nearby_angles_and_preserves_legacy_rule_tolerance test_production_export.ProductionExportTest test_issue_flow test_login
 ```
 
 首次构建已包含原生展开、DWG 读写和正式签发的冒烟测试。这些测试用生成的样件和临时工单运行。上面的命令可在运行中的容器再检查中文和尺寸、DXF/PDF/Excel 生产包及签发记录。也可以在浏览器上传一份 STEP，下载核对稿后重建容器，再确认该工单仍可打开。
 
 | 现象 | 检查方式 |
 | --- | --- |
+| 启动提示设置 `FOLD_DESK_PASSWORD` | 在仓库根目录的 `.env` 填写密码再启动。 |
 | 构建下载失败 | 检查 Docker 的网络和代理设置，再执行启动命令。镜像构建会校验原生 CAD 下载包的 SHA-256。 |
 | 容器启动后无法访问 | 查看 `docker compose ps` 和服务日志，确认容器为 `healthy`，并核对实际宿主机端口。 |
 | 原生展开失败 | 在本工单运行记录中查看 FreeCAD 日志，核对已选择的固定面、板厚和折弯补偿。 |

@@ -110,12 +110,13 @@ RUN sha256sum "$FOLD_DESK_DWG2DXF" "$FOLD_DESK_FREECAD_CMD" \
 
 COPY web/*.py web/intake_recipes.json web/native_unfold.FCMacro ./
 COPY web/static/ ./static/
+COPY web/templates/login.html ./templates/
 
 USER app
 RUN python -m unittest -v \
         test_native_unfold.NativeFixture.test_native_uses_exact_nearby_angles_and_preserves_legacy_rule_tolerance \
         test_production_export.ProductionExportTest.test_independent_dwg_reader_preserves_chinese_and_dimensions \
-        test_issue_flow
+        test_issue_flow test_login
 EXPOSE 8765
 HEALTHCHECK --interval=10s --timeout=4s --start-period=30s --retries=5 \
     CMD ["python", "-c", "import json,urllib.request; response=urllib.request.urlopen('http://127.0.0.1:8765/api/health',timeout=3); health=json.load(response); raise SystemExit(0 if health.get('app')=='fold-desk' and health.get('work_version') else 1)"]

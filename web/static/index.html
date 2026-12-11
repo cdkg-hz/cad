@@ -40,7 +40,15 @@
     <nav aria-label="工艺管理"><a href="#rules" data-nav="rules"><i data-icon="sliders"></i><span>测试规则</span></a></nav>
   </aside>
   <div class="workspace">
-    <header class="top"><div><i data-icon="desk"></i><span>工作空间</span><b>/</b><strong id="crumb">拆图工作台</strong></div><span class="online"><i></i> 本机工作区</span></header>
+    <header class="top">
+      <div><i data-icon="desk"></i><span>工作空间</span><b>/</b><strong id="crumb">拆图工作台</strong></div>
+      <div>
+        <span class="online"><i></i> 本机工作区</span>
+        <form id="logoutForm" action="/logout" method="post" hidden>
+          <button type="submit" class="text-btn">退出登录</button>
+        </form>
+      </div>
+    </header>
     <main id="main" tabindex="-1"></main>
   </div>
   <datalist id="ruleMaterials"></datalist>

@@ -58,7 +58,7 @@ def program_version():
               'dxf_validation.py','process_templates.py','trial_cut.py','output_profile.py','worker_progress.py','job_lifecycle.py',
               'geometry_checkpoint.py','viewer_review.py','model_view.py','job_quality_report.py',
               'drawing_workflow.py','drawing_features.py','shop_plan.py','shop_plan_export.py','cad_runtime.py',
-              'forming_plan.py','forming_parts.py','brake_clearance.py')
+              'forming_plan.py','forming_parts.py','brake_clearance.py','workbench_auth.py')
     folder = Path(__file__).resolve().parent
     components = [(name, hashlib.sha256((folder / name).read_bytes()).hexdigest())
                   for name in names if (folder / name).is_file()]

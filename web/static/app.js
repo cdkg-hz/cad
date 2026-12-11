@@ -20,8 +20,13 @@ const chip = key => `<span class="chip ${h(key)}">${h(labels[key] || key)}</span
 const btn = (text,action,style='',glyph='')=>`<button type="button" class="btn ${style}" data-action="${action}">${glyph?icon(glyph):''}${text}</button>`;
 let ruleSet={rules:[],guides:[]}, jobs=[], current=null, position=0, poll=0, renderSeq=0, toastTimer=0;
 let filter='', search='', expert=false, dialogSubmit=null;
-async function api(url,opts={}) {
+async function workbenchFetch(url,opts={}) {
   const response=await fetch(url,opts);
+  if(response.status===401)window.location.replace('/login');
+  return response;
+}
+async function api(url,opts={}) {
+  const response=await workbenchFetch(url,opts);
   const json=await response.json();
   if(!response.ok)throw Object.assign(new Error(json.error || '操作失败，请重试。'),{
     status:response.status,reason:json.reason,conflicts:json.conflicts,alias:json.alias
@@ -317,7 +322,7 @@ async function uploadDialog(files){
     if(account)form.append('account',account);
     if($('#uploadTemplate')?.value)form.append('process_template_id',$('#uploadTemplate').value);
     if(single){goJob(await api('/api/jobs',{method:'POST',body:form}));return;}
-    const response=await fetch('/api/jobs/batch',{method:'POST',body:form});
+    const response=await workbenchFetch('/api/jobs/batch',{method:'POST',body:form});
     const result=await response.json();
     if(!Array.isArray(result.results))throw new Error(result.error||'批量导入失败');
     const rows=result.results.map(r=>`<li>${r.id?`<a href="#job/${encodeURIComponent(r.id)}">${h(r.filename)}</a>`:`${h(r.filename)} · ${h(r.error)}`}</li>`);
@@ -422,4 +427,8 @@ document.addEventListener('change',e=>{
   if(manual)input.focus();
 });
 window.addEventListener('hashchange',()=>{position=0;expert=false;resetIntake();attempt(refresh);});
+attempt(async()=>{
+  const health=await api('/api/health');
+  $('#logoutForm').hidden=!health.login_required;
+});
 attempt(refresh);

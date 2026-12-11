@@ -828,7 +828,7 @@ async function openShopPlan(part,initialKind){
     if(el.hasAttribute('data-shop-download')){
       await request(async()=>{
         const params=new URLSearchParams({run:data.run,version:data.version});
-        const response=await fetch(`${url}/download?${params}`);
+        const response=await workbenchFetch(`${url}/download?${params}`);
         if(!response.ok){const body=await response.json();throw new Error(body.error||'工程包暂不可下载。');}
         const disposition=response.headers.get('content-disposition')||'';
         const utf=disposition.match(/filename\*=UTF-8''([^;]+)/i);
