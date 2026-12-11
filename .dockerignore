@@ -1,0 +1,18 @@
+# Allow only workbench sources and image build inputs. Drawings, order data,
+# Windows executables and untracked local tools must stay out of the context.
+**
+!Dockerfile
+!docker/
+!docker/freecadcmd
+!docker/sheetmetal-bend-info.patch
+!web/
+!web/*.py
+!web/requirements.txt
+!web/intake_recipes.json
+!web/native_unfold.FCMacro
+!web/static/
+!web/static/**
+!web/dwg_bridge/
+!web/dwg_bridge/DrawingBridge.cs
+!web/dwg_bridge/DrawingBridge.csproj
+!web/dwg_bridge/ACadSharp-LICENSE.txt

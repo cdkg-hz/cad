@@ -1,4 +1,5 @@
 # CAD 源文件、业务数据和运算结果
+/local-assets/
 /project/
 /test/
 /output/
@@ -6,6 +7,7 @@
 /step-sheetmetal-spike/runtime/
 /step-sheetmetal-spike/output/
 /step-sheetmetal-spike/reports/
+/step-sheetmetal-spike/experience/
 /step-sheetmetal-spike/reviews/
 /_tools/libredwg/
 /python/

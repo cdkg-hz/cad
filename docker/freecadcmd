@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+
+# AppRun sets the bundled Python home. Xvfb supplies Qt with an isolated
+# display even when the desktop session or /dev/fuse is unavailable.
+# Finish before Python's 100-second timeout so Xvfb can clean up normally.
+exec xvfb-run -a timeout --foreground --kill-after=3s 90s /opt/freecad/AppRun freecadcmd "$@"

@@ -1,0 +1,13 @@
+--- a/SheetMetalNewUnfolder.py
++++ b/SheetMetalNewUnfolder.py
+@@ -1236,2 +1236,3 @@
+     bend_info = BendInfo(bend_line, (180.0 - degrees(bend_angle)) * dir, radius)
++    bend_info.allowance = bend_allowance
+     return flattened_edges, bend_info
+@@ -1417,2 +1418,6 @@
+             )
++            # Preserve the source and axial orientation when the centerline
++            # passes through the subsequent planar transforms.
++            bend_info.source_face_index = e[1]
++            bend_info.starts_at_vmin = uvref in (UVRef.TOP_LEFT, UVRef.TOP_RIGHT)
+             # Add the transformation and unbend shape to the end node

@@ -14,6 +14,7 @@ import ezdxf
 import numpy as np
 from openpyxl import load_workbook
 
+from drawing_features import read_features
 from profile_measure import read_cut_loops
 from production_export import (FinalDxfError, prepare_cutting_dxf, write_production_zip, _drawing,
                                _serialize_cutting_dxf,
@@ -289,6 +290,9 @@ class ProductionExportTest(unittest.TestCase):
         for value in ('左侧板', '生产单 P-42', '版本 7', 'SPCC', '每套 2', '总数 6',
                       '90°', '向上', 'R2'):
             self.assertIn(value, texts)
+        features = read_features(dwg)
+        self.assertIn((20, 20, 8), [(hole['x'], hole['y'], hole['diameter'])
+                                    for hole in features['circles']])
 
     def test_semantic_comparison_allows_entity_reordering_but_not_loss(self):
         cut = ['LINE', 'CUT', [('10', 0.0), ('20', 0.0), ('11', 80.0), ('21', 0.0)]]

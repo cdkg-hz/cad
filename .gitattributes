@@ -1,3 +1,5 @@
 # The workbench fingerprints its source files by byte content.
 /web/** -text
 *.cmd text eol=crlf
+/docker/freecadcmd text eol=lf
+/docker/*.patch text eol=lf
