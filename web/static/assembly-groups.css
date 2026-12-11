@@ -1,0 +1,68 @@
+main:has(.assembly-workspace) { max-width: 1800px; padding-inline: clamp(16px, 2.25vw, 40px); }
+.intake-view-switch { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 12px; }
+.intake-view-switch .meta { margin: 0; }
+.assembly-grid {
+  display: grid;
+  grid-template-areas: "groups model questions";
+  grid-template-columns: minmax(222px, 1fr) minmax(305px, 1.65fr) minmax(198px, .9fr);
+  gap: 13px;
+  align-items: start;
+}
+.assembly-model { grid-area: model; }
+.assembly-groups { grid-area: groups; }
+.assembly-questions { grid-area: questions; }
+.assembly-model .intake-pane-head { flex-wrap: wrap; }
+.assembly-model .intake-pane-head .actions { gap: 10px; }
+.assembly-model .intake-pane-head .check { font-size: 12px; padding: 0; }
+.assembly-model-caption { min-height: 47px; padding: 8px 13px; font-size: 12px; }
+.assembly-model-caption p { overflow-wrap: anywhere; }
+.assembly-model-caption p + p { margin-top: 2px; }
+.assembly-model .intake-board > canvas { height: clamp(240px, 43vh, 510px); }
+.assembly-group-list { max-height: min(44vh, 410px); min-height: 76px; overflow: auto; border-top: 1px solid var(--line); }
+.assembly-group-list details, .assembly-questions details { border-bottom: 1px solid var(--line); }
+.assembly-group-list summary, .assembly-questions summary { padding: 9px 11px; font-size: 12px; font-weight: 650; cursor: pointer; }
+.assembly-group-list summary span, .assembly-questions summary span { color: var(--mute); font-weight: 400; margin-inline-start: 3px; }
+.assembly-group-list ul, .assembly-questions ul, .assembly-members ul { padding: 0; margin: 0; list-style: none; }
+.assembly-group-list ul { padding: 0 6px 6px; }
+.assembly-group-list .assembly-group-option { justify-content: start; gap: 8px; min-height: 52px; }
+.assembly-group-option canvas { width: 48px; height: 38px; flex: 0 0 48px; background: #f2f6f5; border-radius: 4px; }
+.assembly-member-head, .assembly-material-tools, .assembly-material-head { display: flex; justify-content: space-between; gap: 6px 10px; align-items: center; flex-wrap: wrap; }
+.assembly-member-head, .assembly-material-tools, .assembly-alias-form { padding: 8px 11px; }
+.assembly-member-head { border-top: 1px solid var(--line); }
+.assembly-member-head h3, .assembly-material h3 { font-size: 14px; overflow-wrap: anywhere; }
+.assembly-member-head .text-btn, .assembly-member-head h3 { text-align: start; }
+.assembly-member-head .meta { margin-top: 2px; }
+.assembly-material-tools { background: #f4f7f6; color: var(--mute); font-size: 12px; }
+.assembly-members ul { max-height: 275px; overflow: auto; padding: 0 8px 5px; }
+.assembly-members li { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 5px; padding: 5px 3px; }
+.assembly-members li + li { border-top: 1px solid var(--line); }
+.assembly-member-position { min-height: 32px; min-width: 40px; border: 1px solid var(--line); background: var(--paper); color: var(--ink); border-radius: 5px; padding: 2px 5px; font-size: 12px; }
+.assembly-member-position:hover, .assembly-member-position[aria-pressed=true] { background: #eaf3f0; border-color: #aac3bc; }
+.assembly-member-name { flex: 1 1 55px; min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
+.assembly-members .assembly-member-material { margin-inline-start: 4px; font-size: 12px; min-height: 32px; padding: 0; }
+.assembly-questions li { display: grid; gap: 5px; padding: 7px 11px; border-top: 1px solid var(--line); font-size: 12px; overflow-wrap: anywhere; }
+.assembly-questions ul { max-height: 330px; overflow: auto; }
+.assembly-questions li .text-btn { justify-self: start; text-align: start; }
+.assembly-question-parts { display: flex; gap: 4px; flex-wrap: wrap; }
+.assembly-material { padding: 10px 13px; border-top: 1px solid var(--line); }
+.assembly-material-head p { font-size: 12px; color: var(--mute); }
+.assembly-material-form { margin-block-start: 10px; }
+.assembly-material .error { margin-block-start: 8px; font-size: 12px; overflow-wrap: anywhere; }
+.assembly-material-scope { font-size: 12px; overflow-wrap: anywhere; }
+.assembly-material-scope ul { max-height: 130px; overflow: auto; padding-inline-start: 18px; margin: 5px 0; }
+.assembly-material-scope li { margin-block: 3px; }
+.assembly-part-details { margin-top: 16px; scroll-margin-top: 10px; }
+.assembly-part-details > header { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin: 0 0 8px; }
+.assembly-part-details > header h2 { font-size: 16px; }
+.assembly-detail-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 13px; align-items: start; }
+.assembly-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+@media (max-width: 1120px) {
+  .assembly-grid { grid-template-areas: "model model" "groups questions"; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}
+@media (max-width: 680px) {
+  .assembly-grid { grid-template-areas: "model" "groups" "questions"; grid-template-columns: minmax(0, 1fr); }
+  .assembly-detail-grid { grid-template-columns: minmax(0, 1fr); }
+  .intake-view-switch { justify-content: start; flex-wrap: wrap; }
+  .assembly-model .intake-board > canvas { height: 250px; }
+}

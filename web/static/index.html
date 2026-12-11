@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#142b37">
+<script src="/static/experience-data.js" defer></script><script src="/static/experience-picker.js" defer></script>
+<script src="/static/viewer-review.js" defer></script>
+<script src="/static/order-tabs.js" defer></script>
+<script src="/static/drawing-workflow.js" defer></script>
+<link rel="stylesheet" href="/static/drawing-workflow.css">
+<link rel="stylesheet" href="/static/process-catalog.css">
+<script src="/static/process-catalog.js" defer></script>
+<link rel="stylesheet" href="/static/shop-plan.css">
+<script src="/static/shop-plan.js" defer></script>
+<script src="/static/brake-clearance.js" defer></script>
+<link rel="stylesheet" href="/static/forming-plan.css">
+<script src="/static/forming-plan.js" defer></script>
+<link rel="stylesheet" href="/static/assembly-groups.css">
+<script src="/static/assembly-view.js" defer></script>
+<script src="/static/assembly-groups.js" defer></script>
+<link rel="stylesheet" href="/static/guided-order.css">
+<link rel="stylesheet" href="/static/guided-press.css">
+<script src="/static/guided-bends.js" defer></script>
+<script src="/static/guided-settings.js" defer></script>
+<script src="/static/guided-press.js" defer></script>
+<link rel="stylesheet" href="/static/batch-process.css">
+<script src="/static/batch-process.js" defer></script>
+<script src="/static/guided-order.js" defer></script>
+<title>折序 · 拆图工作台</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23142c38'/%3E%3Cpath fill='%23ff965c' d='m4 11 13-6 11 5-13 6zm0 6 5-2 6 3 8-4 5 2-13 6zm0 6 5-2 6 3 8-4 5 2-13 6z'/%3E%3C/svg%3E"><link rel="stylesheet" href="/static/style.css"><link rel="stylesheet" href="/static/studio.css"><link rel="stylesheet" href="/static/intake.css"><script src="/static/model.js" defer></script><script src="/static/studio.js" defer></script><script src="/static/checks.js" defer></script><script src="/static/reference.js" defer></script><script src="/static/intake.js" defer></script><script src="/static/app.js" defer></script></head>
+<body>
+  <aside class="rail">
+    <a class="brand" href="#home" aria-label="折序首页"><span class="brandmark" aria-hidden="true"><i></i><i></i><i></i></span><span>折序<small>钣金拆图工作台</small></span></a>
+    <div class="nav-label">工作空间</div>
+    <nav aria-label="工作空间">
+      <a href="#home" data-nav="home"><i data-icon="desk"></i><span>拆图工作台</span></a>
+      <button type="button" class="nav-choose" data-action="choose"><i data-icon="upload"></i><span>新建拆图</span></button>
+      <a href="#orders" data-nav="orders"><i data-icon="orders"></i><span>全部订单</span></a>
+      <a href="#pending" data-nav="pending"><i data-icon="clock"></i><span>待处理问题</span></a>
+    </nav>
+    <div class="nav-label">工艺管理</div>
+    <nav aria-label="工艺管理"><a href="#rules" data-nav="rules"><i data-icon="sliders"></i><span>测试规则</span></a></nav>
+  </aside>
+  <div class="workspace">
+    <header class="top"><div><i data-icon="desk"></i><span>工作空间</span><b>/</b><strong id="crumb">拆图工作台</strong></div><span class="online"><i></i> 本机工作区</span></header>
+    <main id="main" tabindex="-1"></main>
+  </div>
+  <datalist id="ruleMaterials"></datalist>
+  <input type="file" id="file" accept=".stp,.step" multiple hidden>
+  <dialog id="dialog"><form id="dialogForm"><div id="dialogBody"></div></form></dialog>
+  <dialog id="drawingWorkflow" aria-labelledby="drawingWorkflowTitle"></dialog>
+  <dialog id="shopPlan" aria-labelledby="shopPlanTitle"></dialog>
+  <dialog id="batchProcessDialog" aria-labelledby="batchTitle"></dialog>
+  <dialog id="formingPlan" aria-labelledby="formingPlanTitle"></dialog>
+  <div id="notice" role="status" aria-live="polite"></div>
+</body></html>

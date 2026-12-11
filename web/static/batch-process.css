@@ -1,0 +1,45 @@
+#batchProcessDialog {
+  width: min(1040px, calc(100vw - 28px));
+  max-width: 100%;
+  max-height: 92vh;
+  overflow: auto;
+  padding: 22px;
+}
+#batchProcessDialog .field { margin: 0; min-width: 0; }
+#batchProcessDialog .field input, #batchProcessDialog .field select { width: 100%; min-width: 0; }
+#batchProcessDialog [hidden] { display: none; }
+.batch-toolbar { display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+.batch-toolbar .field { min-width: 180px !important; }
+.batch-main { display: grid; grid-template-columns: minmax(210px, .85fr) minmax(0, 1.8fr); align-items: start; gap: 20px; }
+.batch-config, .batch-views { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.batch-config fieldset { margin: 0; padding: 8px 10px; border: 1px solid #c6d5d5; border-radius: 6px; }
+.batch-groups .check { display: flex; padding: 4px 0; }
+.batch-groups legend,.batch-views figcaption { font-weight: 650; }
+.batch-views { grid-template-columns: repeat(auto-fit,minmax(min(205px,100%),1fr)); }
+.batch-views figure { margin: 0; min-width: 0; }
+.batch-views figcaption { margin-bottom: 7px; }
+.batch-board,.batch-views canvas { width:100%; height: clamp(260px,39vh,410px); background: #f3f7f6; border: 1px solid #cbd8d8; border-radius: 6px; }
+.batch-board svg { display: block; width: 100%; height: 100%; }
+.batch-board path { vector-effect: non-scaling-stroke; }
+.batch-outline { fill: #ebf0ee; fill-rule: evenodd; stroke: #526b70; stroke-width: 1.1; }
+.batch-footprint { fill: #d5dedd; stroke: #8ca09e; stroke-width: 1; cursor: pointer; }
+.batch-footprint.chosen { fill: #a6d4c7; stroke: #35816b; }
+.batch-reference { fill: none; stroke: #647e88; stroke-width: 1; }
+.batch-reference.chosen { stroke: #0c746b; stroke-width: 2.5; }
+.batch-line { fill: none; stroke-width: 3; }
+.batch-line.chosen { stroke: #006d51; }
+.batch-line.excluded { stroke: #849392; stroke-dasharray: 3 3; }
+.batch-line.problem { stroke: #aa301d; }
+.batch-hit { fill: none; stroke: transparent; stroke-width: 9; cursor: pointer; }
+.batch-end { pointer-events: none; fill: #973d13; font-weight: 700; }
+.batch-lines { max-height: 19em; overflow: auto; }
+.batch-row { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; padding: 2px 4px; cursor: pointer; }
+.batch-row.problem { color: #9c321e; }
+.batch-views small { font-size: 12px; color: #596f74; }
+#batchProcessDialog footer { justify-content: flex-end; margin-top: 12px; }
+@media (max-width: 740px) {
+  #batchProcessDialog { padding: 14px; }
+  .batch-main { grid-template-columns: 1fr; }
+  .batch-views { grid-template-columns: 1fr 1fr; }
+  .batch-board, .batch-views canvas { height: 220px; }
+}

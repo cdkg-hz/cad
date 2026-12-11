@@ -1,0 +1,282 @@
+"""Inspect an imported STEP document without flattening its assembly occurrences."""
+
+from collections import Counter
+from datetime import datetime, timezone
+from hashlib import file_digest
+import json
+from math import isfinite
+import os
+from pathlib import Path
+import sys
+import time
+import traceback
+
+import FreeCAD as App
+import Import
+import Part
+
+
+ASSEMBLY_TYPES = {"App::LinkGroup", "App::Part", "App::DocumentObjectGroup"}
+IMPORT_OPTIONS = {
+    "import_hidden": True,
+    "merge_compounds": False,
+    "use_link_groups": True,
+    "reduce_objects": False,
+    "expand_compounds": False,
+    "document_mode": "single_document",
+}
+
+
+def child_objects(definition):
+    if definition.TypeId == "App::LinkGroup":
+        return definition.ElementList
+    return definition.Group
+
+
+def resolve_definition(obj, reached):
+    chain = set()
+    while True:
+        if obj.Name in chain:
+            raise ValueError(f"Reference cycle at {obj.Name}")
+        chain.add(obj.Name)
+        reached.add(obj.Name)
+
+        if obj.TypeId == "App::Link":
+            if obj.ElementCount:
+                raise ValueError(f"Unexpected link array {obj.Name} with {obj.ElementCount} elements")
+            if obj.LinkedObject is None:
+                raise ValueError(f"Unresolved link {obj.Name}")
+            obj = obj.LinkedObject
+        elif obj.TypeId == "Part::Compound" and len(obj.Links) == 1:
+            # The STEP importer can wrap a single linked definition to override its display attributes.
+            obj = obj.Links[0]
+        else:
+            return obj
+
+
+def geometry_histogram(elements, property_name, warnings):
+    counts = Counter()
+    for index, element in enumerate(elements, start=1):
+        try:
+            geometry = getattr(element, property_name)
+            if geometry is None:
+                raise ValueError(f"{property_name} returned None")
+            counts[type(geometry).__name__] += 1
+        except (Part.OCCError, TypeError, RuntimeError, ValueError) as error:
+            counts["Unavailable"] += 1
+            warnings.append({
+                "element": f"{'Face' if property_name == 'Surface' else 'Edge'}{index}",
+                "property": property_name,
+                "error_type": type(error).__name__,
+                "message": str(error),
+            })
+    return dict(sorted(counts.items()))
+
+
+def analyze_part(definition):
+    part = {
+        "part_id": definition.Name,
+        "part_name": definition.Label,
+        "object_type": definition.TypeId,
+        "quantity": 0,
+        "instance_ids": [],
+        "solid_count": 0,
+        "face_count": 0,
+        "edge_count": 0,
+        "vertex_count": 0,
+        "shape_type": None,
+        "shape_valid": None,
+        "bounding_box": None,
+        "geometry_types": {"face_surfaces": {}, "edge_curves": {}},
+        "geometry_warnings": [],
+        "import_status": "missing_geometry",
+    }
+    shape = getattr(definition, "Shape", None)
+    if shape is None or shape.isNull():
+        return part
+
+    local_shape = shape.copy()
+    local_shape.Placement = App.Placement()
+    faces = local_shape.Faces
+    edges = local_shape.Edges
+    solids = len(local_shape.Solids)
+    valid = local_shape.isValid()
+    bounds = local_shape.optimalBoundingBox(False, False)
+    lo = [bounds.XMin, bounds.YMin, bounds.ZMin]
+    hi = [bounds.XMax, bounds.YMax, bounds.ZMax]
+    if not all(isfinite(value) for value in lo + hi) or any(a > b for a, b in zip(lo, hi)):
+        raise ValueError(f"Invalid bounding box for {definition.Name}")
+
+    warnings = part["geometry_warnings"]
+    part.update({
+        "solid_count": solids,
+        "face_count": len(faces),
+        "edge_count": len(edges),
+        "vertex_count": len(local_shape.Vertexes),
+        "shape_type": local_shape.ShapeType,
+        "shape_valid": valid,
+        "bounding_box": {
+            "coordinate_system": "part_local_xyz",
+            "unit": "mm",
+            "min": lo,
+            "max": hi,
+            "size": [b - a for a, b in zip(lo, hi)],
+        },
+        "geometry_types": {
+            "face_surfaces": geometry_histogram(faces, "Surface", warnings),
+            "edge_curves": geometry_histogram(edges, "Curve", warnings),
+        },
+    })
+
+    if not valid:
+        part["import_status"] = "invalid_shape"
+    elif solids == 0:
+        part["import_status"] = "non_solid_geometry"
+    elif warnings:
+        part["import_status"] = "geometry_types_partial"
+    else:
+        part["import_status"] = "ok"
+    return part
+
+
+def inspect_document(doc):
+    parts = {}
+    reached = set()
+    assembly_count = 0
+
+    def walk(obj, instance_id, ancestors=()):
+        nonlocal assembly_count
+        definition = resolve_definition(obj, reached)
+        if definition.Name in ancestors:
+            raise ValueError(f"Assembly cycle at {instance_id}: {definition.Name}")
+
+        node = {
+            "instance_id": instance_id,
+            "object_name": obj.Name,
+            "object_label": obj.Label,
+            "object_type": obj.TypeId,
+            "definition_object": definition.Name,
+        }
+        placement = getattr(obj, "Placement", None)
+        if placement is not None:
+            node["placement"] = {
+                "position_mm": [placement.Base.x, placement.Base.y, placement.Base.z],
+                "rotation_quaternion_xyzw": list(placement.Rotation.Q),
+            }
+
+        if definition.TypeId in ASSEMBLY_TYPES:
+            assembly_count += 1
+            node["kind"] = "assembly"
+            node["children"] = [
+                walk(child, f"{instance_id}/{index}", (*ancestors, definition.Name))
+                for index, child in enumerate(child_objects(definition), start=1)
+            ]
+            return node
+
+        if definition.Name not in parts:
+            parts[definition.Name] = analyze_part(definition)
+        part = parts[definition.Name]
+        part["quantity"] += 1
+        part["instance_ids"].append(instance_id)
+        node["kind"] = "part"
+        node["part_id"] = part["part_id"]
+        return node
+
+    roots = [walk(obj, str(index)) for index, obj in enumerate(doc.RootObjects, start=1)]
+    if not parts:
+        raise ValueError("STEP import produced no part occurrences")
+
+    unvisited = {obj.Name for obj in doc.Objects} - reached
+    if unvisited:
+        raise ValueError(f"Unreachable document objects: {', '.join(sorted(unvisited))}")
+
+    rows = list(parts.values())
+    repeated = sum(part["quantity"] > 1 for part in rows)
+    status_counts = Counter(part["import_status"] for part in rows)
+    summary = {
+        "document_object_count": len(doc.Objects),
+        "document_object_types": dict(sorted(Counter(obj.TypeId for obj in doc.Objects).items())),
+        "root_count": len(roots),
+        "assembly_instance_count": assembly_count,
+        "unique_part_count": len(rows),
+        "part_instance_count": sum(part["quantity"] for part in rows),
+        "repeated_part_definition_count": repeated,
+        "part_definitions_by_import_status": dict(sorted(status_counts.items())),
+        "geometry_warning_count": sum(len(part["geometry_warnings"]) for part in rows),
+    }
+    return roots, rows, summary
+
+
+def run(source, output, log):
+    def record(message):
+        print(message, file=log, flush=True)
+
+    if App.GuiUp:
+        raise RuntimeError("Run this macro through FreeCADCmd")
+    if source.suffix.lower() not in {".step", ".stp"} or not source.is_file():
+        raise ValueError(f"STEP file does not exist: {source}")
+
+    started = time.monotonic()
+    record(f"START utc={datetime.now(timezone.utc).isoformat()} pid={os.getpid()} source={source}")
+    with source.open("rb") as stream:
+        digest = file_digest(stream, "sha256").hexdigest()
+    source_record = {"path": str(source), "filename": source.name, "bytes": source.stat().st_size, "sha256": digest}
+    version = App.Version()
+    record(f"FreeCAD={'.'.join(version[:3])} OCCT={App.ConfigGet('OCC_VERSION')} Python={sys.version.split()[0]} sha256={digest}")
+    record(f"Import options={json.dumps(IMPORT_OPTIONS)}")
+
+    prefs = App.ParamGet("User parameter:BaseApp/Preferences/Mod/Import")
+    prefs.SetBool("ReduceObjects", IMPORT_OPTIONS["reduce_objects"])
+    prefs.SetBool("ExpandCompound", IMPORT_OPTIONS["expand_compounds"])
+    doc = App.newDocument("StepAnalysis")
+    try:
+        Import.insert(
+            str(source), doc.Name,
+            importHidden=IMPORT_OPTIONS["import_hidden"],
+            merge=IMPORT_OPTIONS["merge_compounds"],
+            useLinkGroup=IMPORT_OPTIONS["use_link_groups"],
+            mode=0,
+        )
+        doc.recompute()
+        record(f"IMPORT document_objects={len(doc.Objects)} roots={len(doc.RootObjects)} elapsed_s={time.monotonic()-started:.3f}")
+        roots, parts, summary = inspect_document(doc)
+    finally:
+        App.closeDocument(doc.Name)
+
+    for part in parts:
+        if part["import_status"] != "ok":
+            record(f"PART {part['part_id']} {part['part_name']} qty={part['quantity']} status={part['import_status']}")
+        for warning in part["geometry_warnings"]:
+            record(f"GEOMETRY {part['part_id']} {warning['element']} {warning['error_type']}: {warning['message']}")
+
+    result = {
+        "schema_version": 1,
+        "analysis_status": "completed",
+        "source": source_record,
+        "runtime": {
+            "mode": "cmd",
+            "pid": os.getpid(),
+            "freecad": ".".join(version[:3]),
+            "freecad_commit": version[-1],
+            "occt": App.ConfigGet("OCC_VERSION"),
+            "python": sys.version.split()[0],
+        },
+        "import_options": IMPORT_OPTIONS,
+        "summary": summary,
+        "assembly_tree": roots,
+        "parts": parts,
+    }
+    temporary = output / "parts.json.tmp"
+    temporary.write_text(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+    temporary.replace(output / "parts.json")
+    record(f"PASS elapsed_s={time.monotonic()-started:.3f} summary={json.dumps(summary)}")
+
+
+source = Path(os.environ["STEP_SHEETMETAL_SPIKE_INPUT"])
+output = Path(os.environ["STEP_SHEETMETAL_SPIKE_OUTPUT"])
+with (output / "analysis.log").open("w", encoding="utf-8") as log:
+    try:
+        run(source, output, log)
+    except Exception:
+        print(traceback.format_exc(), file=log, flush=True)
+        raise

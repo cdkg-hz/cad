@@ -1,0 +1,491 @@
+"""Screen STEP leaves and attempt folded-model conversion with SheetMetal 0.8.28."""
+
+from collections import Counter
+import csv
+from datetime import datetime, timezone
+from hashlib import file_digest
+import json
+from math import degrees, isfinite, radians, tan
+import os
+from pathlib import Path
+import re
+import traceback
+from xml.etree import ElementTree
+
+import FreeCAD as App
+import Import
+import Part
+import SheetMetalFromSolid as FromSolid
+from SheetMetalNewUnfolder import BendAllowanceCalculator, BendDirection, EstimateThickness, build_graph_of_tangent_faces
+
+
+LENGTH_TOL = 0.01
+ANGLE_TOL = 0.01
+OFFSET_TOL = 0.001
+MAX_VOLUME_DIFFERENCE = 1e-5
+MAX_THICKNESS_TO_FACE_WIDTH = 1 / 3
+MANUAL_KEYS = {"thickness_mm", "inner_radius_mm", "fixed_face", "bend_edges",
+               "k_factor", "k_factor_standard", "bend_table"}
+
+
+def sha256(path):
+    with path.open("rb") as stream:
+        return file_digest(stream, "sha256").hexdigest()
+
+
+def positive_number(value, label):
+    if isinstance(value, bool):
+        raise ValueError(f"{label} must be a number")
+    value = float(value)
+    if not isfinite(value) or value <= 0:
+        raise ValueError(f"{label} must be positive and finite")
+    return value
+
+
+def index_of(selector, prefix, count):
+    if not isinstance(selector, str) or not re.fullmatch(prefix + r"[1-9]\d*", selector):
+        raise ValueError(f"Invalid {prefix} selector: {selector!r}")
+    index = int(selector[len(prefix):]) - 1
+    if index >= count:
+        raise ValueError(f"Selector {selector} is outside the STEP definition")
+    return index
+
+
+def compare_solids(source, result):
+    if result is None or result.isNull() or len(result.Solids) != 1 or not result.isValid():
+        raise ValueError("Expected one valid solid")
+    original_volume = source.Volume
+    result_volume = result.Volume
+    common_volume = source.common(result).Volume
+    if not all(isfinite(value) for value in (original_volume, result_volume, common_volume)) or original_volume <= 0:
+        raise ValueError("Unable to measure a finite solid comparison")
+    difference = (abs(original_volume - common_volume) + abs(result_volume - common_volume)) / original_volume
+
+    def box_coordinates(shape):
+        box = shape.optimalBoundingBox(False, False)
+        return (box.XMin, box.YMin, box.ZMin, box.XMax, box.YMax, box.ZMax)
+
+    bound_delta = max(abs(a - b) for a, b in zip(box_coordinates(source), box_coordinates(result)))
+    return {
+        "source_volume_mm3": original_volume,
+        "result_volume_mm3": result_volume,
+        "common_volume_mm3": common_volume,
+        "relative_volume_difference": difference,
+        "max_bbox_delta_mm": bound_delta,
+        "matches": difference <= MAX_VOLUME_DIFFERENCE and bound_delta <= LENGTH_TOL,
+    }
+
+
+def cylinder_sweep(face):
+    low, high, _, _ = face.ParameterRange
+    return degrees(high - low)
+
+
+def identify_bends(faces, graph, thickness):
+    cylinders = {i: face for i, face in enumerate(faces) if isinstance(face.Surface, Part.Cylinder)}
+    bends = []
+    for i in sorted(graph):
+        if i not in cylinders:
+            continue
+        face = cylinders[i]
+        cylinder = face.Surface
+        angle = cylinder_sweep(face)
+        if not ANGLE_TOL < angle < 359.9:
+            raise ValueError(f"Face{i+1} has unsupported cylinder sweep {angle:.6g}°")
+        mates = [
+            j for j, other in cylinders.items()
+            if j not in graph
+            and abs(abs(cylinder.Radius - other.Surface.Radius) - thickness) <= LENGTH_TOL
+            and abs(cylinder.Axis.dot(other.Surface.Axis)) >= 0.999999
+            and cylinder.Center.distanceToLine(other.Surface.Center, other.Surface.Axis) <= LENGTH_TOL
+            and abs(cylinder_sweep(other) - angle) <= ANGLE_TOL
+        ]
+        coaxial_count = len(mates)
+        if coaxial_count > 1:
+            axis = cylinder.Axis
+
+            def limits(candidate):
+                locations = [vertex.Point.dot(axis) for vertex in candidate.Vertexes]
+                return min(locations), max(locations)
+
+            low, high = limits(face)
+            mates = [j for j in mates if all(abs(a - b) <= LENGTH_TOL
+                     for a, b in zip((low, high), limits(cylinders[j])))]
+        if len(mates) != 1:
+            raise ValueError(f"Face{i+1} needs one coaxial thickness mate, found {len(mates)} after axial check ({coaxial_count} before)")
+        j = mates[0]
+        edges = sorted({
+            f"Edge{link['label']+1}"
+            for neighbor, link in graph[i].items()
+            if isinstance(faces[neighbor].Surface, Part.Plane)
+        }, key=lambda name: int(name[4:]))
+        if len(edges) < 2:
+            raise ValueError(f"Face{i+1} does not connect two planar bend boundaries")
+        inner, outer = sorted((i, j), key=lambda idx: faces[idx].Surface.Radius)
+        bends.append({
+            "skin_face": f"Face{i+1}",
+            "inner_face": f"Face{inner+1}",
+            "outer_face": f"Face{outer+1}",
+            "inner_radius_mm": faces[inner].Surface.Radius,
+            "outer_radius_mm": faces[outer].Surface.Radius,
+            "angle_deg": angle,
+            "bend_edges": edges,
+            "coaxial_matches_before_axial_check": coaxial_count,
+        })
+    return bends
+
+
+def detect_geometry(shape, options, traces):
+    faces = shape.Faces
+    planes = sorted(
+        (i for i, face in enumerate(faces) if isinstance(face.Surface, Part.Plane)),
+        key=lambda i: (-round(faces[i].Area, 6), i),
+    )
+    if not planes:
+        raise ValueError("No planar starting face")
+    indices = planes[:3]
+    if "fixed_face" in options:
+        indices = [index_of(options["fixed_face"], "Face", len(faces))]
+        if indices[0] not in planes:
+            raise ValueError(f"{options['fixed_face']} is not planar")
+
+    for i in indices:
+        fixed = f"Face{i+1}"
+        trace = {"fixed_face": fixed}
+        traces.append(trace)
+        try:
+            try:
+                measured = positive_number(EstimateThickness.using_best_method(shape, i), "Estimated thickness")
+            except (Part.OCCError, RuntimeError, TypeError, ValueError) as error:
+                if "thickness_mm" not in options:
+                    raise
+                measured = None
+                trace["automatic_thickness_error"] = str(error)
+            trace["estimated_thickness_mm"] = measured
+            thickness = positive_number(options.get("thickness_mm", measured), "thickness_mm")
+            if measured is not None and "thickness_mm" in options:
+                trace["manual_thickness_minus_estimate_mm"] = thickness - measured
+
+            face = faces[i]
+            relative_thickness = thickness * face.OuterWire.Length / (2 * face.Area)
+            trace["thickness_to_face_width"] = relative_thickness
+            if relative_thickness > MAX_THICKNESS_TO_FACE_WIDTH:
+                raise ValueError("Thickness is over one third of the planar face width estimate")
+
+            graph = build_graph_of_tangent_faces(shape, i)
+            skin_faces = sorted(graph)
+            trace["skin_surface_types"] = sorted({type(faces[k].Surface).__name__ for k in skin_faces})
+            if any(not isinstance(faces[k].Surface, (Part.Plane, Part.Cylinder)) for k in skin_faces):
+                raise ValueError("Tangent skin has surfaces other than planes and cylinders")
+            skin = Part.makeShell([faces[k] for k in skin_faces])
+            check = compare_solids(shape, skin.makeOffsetShape(-thickness, OFFSET_TOL, fill=True))
+            trace["offset_check"] = check
+            if not check["matches"]:
+                raise ValueError(f"Inward offset does not reconstruct the whole solid (relative volume difference {check['relative_volume_difference']:.6g})")
+
+            bends = identify_bends(faces, graph, thickness)
+            radii = sorted({round(bend["inner_radius_mm"], 8) for bend in bends})
+            radius = radii[0] if len(radii) == 1 else None
+            if "inner_radius_mm" in options:
+                radius = positive_number(options["inner_radius_mm"], "inner_radius_mm")
+                if not radii or any(abs(radius - measured_radius) > LENGTH_TOL for measured_radius in radii):
+                    raise ValueError(f"Chosen inner radius {radius:g} mm disagrees with measured radii {radii}")
+            automatic_edges = sorted({edge for bend in bends for edge in bend["bend_edges"]}, key=lambda name: int(name[4:]))
+            selected_edges = options.get("bend_edges", automatic_edges)
+            if (not isinstance(selected_edges, list) or not all(isinstance(edge, str) for edge in selected_edges)
+                    or len(set(selected_edges)) != len(selected_edges) or set(selected_edges) - set(automatic_edges)):
+                raise ValueError("bend_edges must select unique EdgeN references from the detected bend boundaries")
+            if any(not set(selected_edges).intersection(bend["bend_edges"]) for bend in bends):
+                raise ValueError("bend_edges must include at least one boundary for each detected bend")
+            trace["status"] = "matched"
+            return {
+                "fixed_face": fixed,
+                "largest_planar_face": f"Face{planes[0]+1}",
+                "thickness_mm": thickness,
+                "estimated_thickness_mm": measured,
+                "inner_radius_mm": radius,
+                "measured_inner_radii_mm": radii,
+                "bend_edges": selected_edges,
+                "detected_bend_edges": automatic_edges,
+                "skin_faces": [f"Face{k+1}" for k in skin_faces],
+                "bends": bends,
+                "offset_check": check,
+            }, skin
+        except Exception as error:
+            trace["status"] = "rejected"
+            trace["reason"] = f"{type(error).__name__}: {error}"
+    raise ValueError("; ".join(f"{trace['fixed_face']} {trace['reason']}" for trace in traces))
+
+
+def read_bend_table(path):
+    rows = []
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        reader = csv.DictReader(stream)
+        columns = ("thickness_mm", "bend_angle_deg", "bend_deduction_mm")
+        if not set(columns).issubset(reader.fieldnames or []):
+            raise ValueError("Bend table needs thickness_mm,bend_angle_deg,bend_deduction_mm columns")
+        for row in reader:
+            rows.append(tuple(positive_number(row[key], key) for key in columns))
+    if not rows:
+        raise ValueError("Bend table has no data rows")
+    return rows
+
+
+def prepare_bend_parameters(geometry, options, parameters_path):
+    if "bend_table" in options and ("k_factor" in options or "k_factor_standard" in options):
+        raise ValueError("Choose k_factor or bend_table for each part")
+    if "bend_table" in options:
+        table = (parameters_path.parent / options["bend_table"]).resolve()
+        table_rows = read_bend_table(table)
+        result = {"method": "bend_deduction_table", "path": str(table), "sha256": sha256(table)}
+    else:
+        if "k_factor_standard" in options and "k_factor" not in options:
+            raise ValueError("k_factor_standard requires an explicit k_factor")
+        method = "manual_k_factor" if "k_factor" in options else "poc_default_k_factor"
+        value = float(options.get("k_factor", 0.40))
+        convention = options.get("k_factor_standard", "ansi").lower()
+        if isinstance(options.get("k_factor"), bool) or convention not in {"ansi", "din"}:
+            raise ValueError("K-factor requires a numeric value and an ansi or din convention")
+        if not 0 <= value <= (1 if convention == "ansi" else 2):
+            raise ValueError("K-factor outside the ANSI [0,1] or DIN [0,2] range")
+        result = {"method": method, "k_factor_input": value, "standard": convention}
+
+    thickness = geometry["thickness_mm"]
+    result["bends"] = []
+    for bend in geometry["bends"]:
+        angle = bend["angle_deg"]
+        radius = geometry["inner_radius_mm"] or bend["inner_radius_mm"]
+        record = {"source_skin_face": bend["skin_face"], "inner_radius_mm": radius, "angle_deg": angle}
+        if result["method"] == "bend_deduction_table":
+            matches = [row for row in table_rows if abs(row[0] - thickness) <= LENGTH_TOL and abs(row[1] - angle) <= ANGLE_TOL]
+            if len(matches) != 1 or angle >= 180:
+                raise ValueError(f"Need one usable bend-table row for {thickness:g} mm at {angle:g}°")
+            table_t, table_angle, deduction = matches[0]
+            allowance = 2 * (radius + thickness) * tan(radians(angle) / 2) - deduction
+            k = (allowance / radians(angle) - radius) / thickness
+            if not 0 <= k <= 1:
+                raise ValueError(f"Bend deduction {deduction:g} mm gives ANSI K={k:g}, outside [0,1]")
+            calc = BendAllowanceCalculator.from_single_value(k, "ansi")
+            record.update({"table_thickness_mm": table_t, "table_angle_deg": table_angle, "bend_deduction_mm": deduction})
+        else:
+            calc = BendAllowanceCalculator.from_single_value(result["k_factor_input"], result["standard"])
+        record["k_factor_ansi"] = calc.get_k_factor(radius, thickness)
+        record["bend_allowance_mm"] = calc.get_bend_allowance(BendDirection.UP, radius, thickness, radians(angle))
+        result["bends"].append(record)
+    return result
+
+
+def exact_selector(matches, selector):
+    if len(matches) != 1:
+        raise ValueError(f"Cannot map {selector} to one converted subelement ({len(matches)} matches)")
+    return matches[0]
+
+
+def map_selectors(source, target, geometry):
+    chosen = geometry["fixed_face"]
+    fixed = source.getElement(chosen)
+    matches = [
+        f"Face{i}" for i, face in enumerate(target.Faces, start=1)
+        if isinstance(face.Surface, Part.Plane)
+        and abs(face.Surface.Axis.dot(fixed.Surface.Axis)) >= 0.999999
+        and abs(face.Area - fixed.Area) / fixed.Area <= MAX_VOLUME_DIFFERENCE
+        and face.CenterOfMass.distanceToPoint(fixed.CenterOfMass) <= LENGTH_TOL
+    ]
+    fixed_face = exact_selector(matches, chosen)
+
+    def line_points(edge):
+        if not isinstance(edge.Curve, Part.Line) or len(edge.Vertexes) != 2:
+            return None
+        return [vertex.Point for vertex in edge.Vertexes]
+
+    lines = [(i, line_points(edge)) for i, edge in enumerate(target.Edges, start=1)]
+    bend_edges = []
+    for name in geometry["bend_edges"]:
+        endpoints = line_points(source.getElement(name))
+        if endpoints is None:
+            raise ValueError(f"{name} is not a two-vertex straight bend boundary")
+        a, b = endpoints
+        matches = [
+            f"Edge{i}" for i, points in lines if points is not None
+            and any(max(a.distanceToPoint(c), b.distanceToPoint(d)) <= LENGTH_TOL
+                    for c, d in (points, points[::-1]))
+        ]
+        bend_edges.append(exact_selector(matches, name))
+    return fixed_face, bend_edges
+
+
+def convert_part(shape, skin, row, output, log):
+    geometry = row["geometry"]
+    if geometry["bends"] and geometry["inner_radius_mm"] is None:
+        return {"status": "unsupported", "reason": "Native FromSolid requires a single bend radius", "attempts": []}
+    excluded = [f"Face{i}" for i in range(1, len(shape.Faces)+1) if f"Face{i}" not in geometry["skin_faces"]]
+    attempts = []
+    for method, input_shape, selection in (("source_solid", shape, excluded), ("retained_skin", skin, [])):
+        doc = App.newDocument(f"Convert_{row['part_id']}")
+        attempt = {"method": method, "removed_faces": selection}
+        attempts.append(attempt)
+        try:
+            original = doc.addObject("Part::Feature", "ConversionInput")
+            original.Shape = input_shape
+            feature = doc.addObject("Part::FeaturePython", "SheetMetal")
+            FromSolid.SMFromSolid(feature, original, selection)
+            feature.Thickness = geometry["thickness_mm"]
+            feature.Radius = geometry["inner_radius_mm"] or 0.0
+            feature.Invert = True
+            # Call the native proxy explicitly so exceptions are available to this attempt's log.
+            feature.Proxy.execute(feature)
+            doc.recompute()
+            if "Invalid" in feature.State or "Error" in feature.State or feature.Shape.isNull():
+                raise ValueError(f"Native feature recompute returned {feature.State}")
+            check = compare_solids(shape, feature.Shape)
+            attempt["shape_check"] = check
+            if not check["matches"]:
+                raise ValueError("Converted shape differs from the imported solid beyond the POC check")
+            fixed, bends = map_selectors(shape, feature.Shape, geometry)
+            feature.addProperty("App::PropertyString", "FixedFace", "Spike").FixedFace = fixed
+            feature.addProperty("App::PropertyStringList", "BendEdges", "Spike").BendEdges = bends
+            feature.addProperty("App::PropertyString", "SourcePartId", "Spike").SourcePartId = row["part_id"]
+            feature.addProperty("App::PropertyString", "BendParametersJson", "Spike").BendParametersJson = json.dumps(row["bend_parameters"])
+            filename = f"{row['part_id']}.FCStd"
+            doc.saveAs(str(output / filename))
+            if not (output / filename).is_file() or (output / filename).stat().st_size == 0:
+                raise ValueError("FreeCAD did not save the converted model")
+            attempt["status"] = "converted"
+            return {
+                "status": "converted", "model": filename, "native_feature": feature.Name,
+                "fixed_face": fixed, "bend_edges": bends, "attempts": attempts,
+            }
+        except Exception as error:
+            attempt.update({"status": "failed", "reason": f"{type(error).__name__}: {error}"})
+            details = traceback.format_exc()
+            types = Counter()
+            for edge in input_shape.Edges:
+                try:
+                    types[type(edge.Curve).__name__] += 1
+                except (Part.OCCError, TypeError, RuntimeError):
+                    types["Unavailable"] += 1
+            attempt["input_edge_types"] = dict(sorted(types.items()))
+            print(f"{row['part_id']} {method} input_edge_types={dict(types)}\n{details}", file=log, flush=True)
+        finally:
+            App.closeDocument(doc.Name)
+    return {"status": "native_conversion_failed", "reason": attempts[-1]["reason"], "attempts": attempts}
+
+
+def read_parameters(path):
+    if path is None:
+        return {}
+    document = json.loads(path.read_text(encoding="utf-8-sig"))
+    parts = document["parts"]
+    if not isinstance(parts, dict):
+        raise ValueError("Parameters must map part IDs to override objects")
+    for part_id, options in parts.items():
+        if not isinstance(options, dict) or set(options) - MANUAL_KEYS:
+            raise ValueError(f"Unexpected override keys or invalid object for {part_id}")
+    return parts
+
+
+def process_source(path, overrides, parameters_path, output, log, convert):
+    analysis = json.loads(path.read_text(encoding="utf-8-sig"))
+    source = Path(analysis["source"]["path"])
+    actual_sha = sha256(source)
+    if analysis["analysis_status"] != "completed" or actual_sha != analysis["source"]["sha256"]:
+        raise ValueError(f"STEP does not match its saved analysis: {source}")
+    if set(overrides) - {part["part_id"] for part in analysis["parts"]}:
+        raise ValueError("Override refers to a part ID absent from the primary parts.json")
+
+    options = analysis["import_options"]
+    pref = App.ParamGet("User parameter:BaseApp/Preferences/Mod/Import")
+    pref.SetBool("ReduceObjects", options["reduce_objects"])
+    pref.SetBool("ExpandCompound", options["expand_compounds"])
+    doc = App.newDocument("StepScreen")
+    rows = []
+    try:
+        Import.insert(str(source), doc.Name, importHidden=options["import_hidden"],
+                      merge=options["merge_compounds"], useLinkGroup=options["use_link_groups"], mode=0)
+        doc.recompute()
+        for part in analysis["parts"]:
+            part_id = part["part_id"]
+            row = {key: part[key] for key in ("part_id", "part_name", "quantity", "solid_count", "import_status")}
+            row["overrides"] = overrides.get(part_id, {})
+            row["geometry_checks"] = []
+            row["conversion"] = {"status": "not_attempted"}
+            rows.append(row)
+
+            definition = doc.getObject(part_id)
+            if definition is None or definition.Label != part["part_name"]:
+                raise ValueError(f"STEP definition does not match {part_id} in {path}")
+            source_shape = definition.Shape
+            counts = (len(source_shape.Solids), len(source_shape.Faces), len(source_shape.Edges), len(source_shape.Vertexes))
+            if counts != tuple(part[key] for key in ("solid_count", "face_count", "edge_count", "vertex_count")):
+                raise ValueError(f"Re-imported STEP topology differs for {part_id} in {path}")
+
+            try:
+                if part["solid_count"] != 1 or not part["shape_valid"]:
+                    raise ValueError(f"Expected one valid solid; solid_count={part['solid_count']}")
+                if not part["geometry_types"]["face_surfaces"].get("Plane"):
+                    raise ValueError("No planar face in parts.json")
+                shape = source_shape.copy()
+                shape.Placement = App.Placement()
+                geometry, skin = detect_geometry(shape, row["overrides"], row["geometry_checks"])
+                row["geometry"] = geometry
+                row["screening_status"] = "candidate_bent" if geometry["bends"] else "candidate_flat"
+            except Exception as error:
+                row.update({"screening_status": "unsupported", "reason": f"{type(error).__name__}: {error}"})
+                print(f"{source.name} {part_id} unsupported: {row['reason']}", file=log, flush=True)
+                continue
+
+            if convert:
+                try:
+                    row["bend_parameters"] = prepare_bend_parameters(geometry, row["overrides"], parameters_path)
+                    row["conversion"] = convert_part(shape, skin, row, output, log)
+                except Exception as error:
+                    row["conversion"] = {"status": "parameter_error", "reason": f"{type(error).__name__}: {error}"}
+                    print(traceback.format_exc(), file=log, flush=True)
+            else:
+                row["conversion"] = {"status": "screen_only"}
+            print(f"{source.name} {part_id} {row['screening_status']} thickness={geometry['thickness_mm']:g} "
+                  f"bends={len(geometry['bends'])} conversion={row['conversion']['status']}", file=log, flush=True)
+    finally:
+        App.closeDocument(doc.Name)
+    return {"parts_json": str(path), "step": str(source), "source_sha256": actual_sha, "parts": rows}
+
+
+def run(output, log):
+    if App.GuiUp:
+        raise RuntimeError("Run this macro through FreeCADCmd")
+    manifest = Path(FromSolid.__file__).with_name("package.xml")
+    version = ElementTree.parse(manifest).getroot().findtext("{*}version")
+    if version != "0.8.28":
+        raise RuntimeError(f"Unexpected SheetMetal version: {version}")
+    primary = Path(os.environ["STEP_SM_PRIMARY"])
+    secondary = Path(os.environ["STEP_SM_SECONDARY"])
+    parameters = os.environ.get("STEP_SM_PARAMETERS")
+    parameters_path = Path(parameters) if parameters else None
+    overrides = read_parameters(parameters_path)
+    runtime = {"mode": "cmd", "pid": os.getpid(), "freecad": ".".join(App.Version()[:3]), "sheetmetal": version}
+    print(f"START {datetime.now(timezone.utc).isoformat()} {runtime}", file=log, flush=True)
+    result = {
+        "schema_version": 1,
+        "analysis_status": "completed",
+        "runtime": runtime,
+        "parameters_json": str(parameters_path) if parameters_path else None,
+        "poc_thresholds": {"length_mm": LENGTH_TOL, "angle_deg": ANGLE_TOL, "offset_mm": OFFSET_TOL,
+                           "volume_difference_fraction": MAX_VOLUME_DIFFERENCE,
+                           "thickness_to_estimated_face_width": MAX_THICKNESS_TO_FACE_WIDTH},
+        "sources": [process_source(primary, overrides, parameters_path, output, log, True),
+                    process_source(secondary, {}, None, output, log, False)],
+    }
+    temporary = output / "conversion_results.json.tmp"
+    temporary.write_text(json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8")
+    temporary.replace(output / "conversion_results.json")
+    print("COMPLETE", file=log, flush=True)
+
+
+if __name__ == "__main__":
+    output = Path(os.environ["STEP_SHEETMETAL_SPIKE_OUTPUT"])
+    with (output / "conversion.log").open("w", encoding="utf-8") as log:
+        try:
+            run(output, log)
+        except Exception:
+            print(traceback.format_exc(), file=log, flush=True)
+            raise

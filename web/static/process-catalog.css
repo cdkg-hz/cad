@@ -1,0 +1,30 @@
+.process-catalog { margin-bottom: 16px; overflow-wrap: anywhere; }
+.process-catalog summary { color: var(--ink); }
+.process-catalog summary .chip { margin-inline-start: 6px; }
+.process-catalog .tablewrap { margin-top: 8px; }
+.process-catalog th, .process-catalog td { vertical-align: top; }
+.process-catalog td:last-child { min-width: 10rem; }
+.process-catalog .process-version dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 5px 12px;
+  margin: 8px 0;
+  font-size: 13px;
+}
+.process-catalog .process-version dt { color: var(--mute); }
+.process-catalog .process-version dd { margin: 0; }
+#dialog:has(.process-template-form) { width: min(720px, 92vw); }
+.process-form .field { min-width: 0; }
+.process-form .field input, .process-form .field select, .process-form .field textarea {
+  min-width: 0;
+  width: 100%;
+}
+.process-form .studio-fields .field { margin: 7px 0; }
+.process-form .rule-row .actions { margin-top: 8px; }
+.process-form .rule-row .actions[hidden] { display: none; }
+.process-template-form .rule-fields { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 600px) {
+  #dialog:has(.process-template-form) { padding: 16px; }
+  .process-form .studio-fields .field { margin: 4px 0; }
+  .process-template-form .rule-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

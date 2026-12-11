@@ -1,0 +1,180 @@
+#formingPlan {
+  width: min(1180px, calc(100vw - 30px));
+  max-height: calc(100dvh - 30px);
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  background: var(--paper);
+  font-size: 14px;
+}
+
+.forming-head, .forming-footer {
+  position: sticky;
+  z-index: 2;
+  background: var(--paper);
+  padding: 13px 22px;
+}
+
+.forming-head { top: 0; border-bottom: 1px solid var(--line); }
+.forming-head .meta { margin-top: 3px; overflow-wrap: anywhere; }
+.forming-error { margin: 12px 22px 0; }
+.forming-inputs {
+  border: 0;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 16px 22px 22px;
+}
+
+.forming-body > .sub { padding: 10px 22px 24px; }
+.forming-source, .forming-config { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
+.forming-source, .forming-fields { display: grid; gap: 9px 10px; }
+.forming-source {
+  grid-template-columns: minmax(0, 1fr) minmax(0, .6fr) minmax(0, 2fr);
+  padding-bottom: 15px;
+  margin-bottom: 15px;
+  border-bottom: 1px solid var(--line);
+}
+
+.forming-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#formingPlan .field { min-width: 0; margin: 0; }
+#formingPlan .field :is(input, select, textarea) { min-width: 0; max-width: 100%; }
+.forming-fields .check { align-self: center; }
+.forming-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.14fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.forming-visual { position: sticky; top: 78px; min-width: 0; }
+.forming-config { min-width: 0; }
+.forming-members, .forming-tools, .forming-row-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.forming-members {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding: 3px 3px 8px;
+}
+
+.forming-members, .forming-board { scroll-margin-top: 82px; }
+.forming-members .btn { flex: none; padding: 6px 9px; }
+.forming-board {
+  height: clamp(200px, 33dvh, 365px);
+  overflow: hidden;
+  border: 1px solid #c9d7d8;
+  border-radius: 8px;
+  background: #f4f8f7 radial-gradient(#c9d7d3 1px, transparent 1px) 0 0 / 16px 16px;
+}
+
+.forming-board svg { display: block; width: 100%; height: 100%; }
+.forming-board svg[data-mode="seam"], .forming-board svg[data-mode="bend"] { cursor: crosshair; }
+.forming-board :is(path, circle) { vector-effect: non-scaling-stroke; }
+.forming-outline { fill: #e2eeeb; stroke: #416770; stroke-width: 1.4; fill-rule: evenodd; }
+.forming-hole { fill: var(--paper); stroke: #416770; stroke-width: 1.2; }
+.forming-axis { fill: none; stroke: #236b80; stroke-width: 1.6; stroke-dasharray: 6 4; }
+.forming-axis.is-added { stroke: #526183; stroke-dasharray: 2 3; }
+.forming-axis-arrow { fill: none; stroke: #236b80; stroke-width: 1.4; pointer-events: none; }
+.forming-axis-hit { fill: none; stroke: transparent; stroke-width: 14; pointer-events: none; }
+[data-mode="seam"] .forming-axis-hit { pointer-events: stroke; }
+[data-mode="seam"] .forming-axis-hit:hover { stroke: #7eb9c655; }
+.forming-seam { fill: none; stroke: #a74d28; stroke-width: 2.4; pointer-events: none; }
+.forming-pick { fill: #a74d28; stroke: white; stroke-width: 1; pointer-events: none; }
+.forming-board text {
+  fill: #224b5a;
+  font-weight: 650;
+  text-anchor: middle;
+  paint-order: stroke;
+  stroke: #e2eeeb;
+  stroke-width: .22em;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.forming-bend-summary {
+  padding: 7px 0;
+  max-height: 105px;
+  overflow: auto;
+  color: var(--mute);
+  font-size: 12px;
+}
+
+.forming-bend-summary ul {
+  margin: 0;
+  padding-inline-start: 18px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+  gap: 4px 12px;
+}
+
+.forming-report {
+  background: #f5f8f7;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 11px;
+  max-height: 25dvh;
+  overflow: auto;
+}
+
+.forming-report-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.forming-issues { margin: 9px 0 0; padding-inline-start: 21px; line-height: 1.6; overflow-wrap: anywhere; }
+.forming-section { display: grid; gap: 8px; padding: 0 0 15px; }
+.forming-section + .forming-section { padding-top: 15px; border-top: 1px solid var(--line); }
+.forming-section-head, .forming-row-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.forming-section-head .btn, .forming-row-actions .btn { padding: 5px 9px; min-height: 32px; }
+.forming-row { display: grid; gap: 9px; padding: 10px 0; }
+.forming-row + .forming-row { border-top: 1px dashed var(--line); }
+.forming-row strong { color: var(--ink); font-size: 13px; }
+.forming-row-head .meta { overflow-wrap: anywhere; }
+.forming-row-actions { flex: none; }
+.forming-coordinate-form { display: grid; gap: 9px; margin-top: 8px; }
+.forming-coordinate-form .btn { justify-self: start; }
+.forming-config summary { cursor: pointer; font-size: 13px; font-weight: 580; }
+.forming-partner-list { display: grid; gap: 4px; overflow: auto; max-height: 160px; padding: 9px 0 2px; }
+.forming-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  bottom: 0;
+  border-top: 1px solid var(--line);
+}
+
+.forming-footer p { font-size: 13px; color: var(--mute); }
+.forming-footer p:empty { display: none; }
+.forming-footer .forming-tools { margin-inline-start: auto; }
+#formingPlan :is(.btn[aria-pressed="true"], .btn[aria-pressed="true"]:hover) {
+  border-color: #537d72;
+  background: #e0eeea;
+  color: #214f41;
+}
+
+#formingPlan :is(button:disabled, a[aria-disabled="true"]) { opacity: .55; cursor: default; }
+#formingPlan :focus-visible { outline: 2px solid #286f5e; outline-offset: 2px; }
+#formingPlan [hidden] { display: none; }
+
+@media (max-width: 840px) {
+  .forming-grid { grid-template-columns: 1fr; }
+  .forming-visual { position: static; }
+}
+
+@media (max-width: 520px) {
+  #formingPlan { width: calc(100vw - 12px); max-height: calc(100dvh - 12px); }
+  .forming-head, .forming-inputs, .forming-footer { padding-inline: 12px; }
+  .forming-error { margin-inline: 12px; }
+  .forming-source { grid-template-columns: 1fr 1fr; }
+  .forming-source .field:last-child { grid-column: 1 / -1; }
+  .forming-footer .forming-tools { margin-inline-start: 0; }
+  .forming-footer .btn { padding: 7px 9px; }
+}

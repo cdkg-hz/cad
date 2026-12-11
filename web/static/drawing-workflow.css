@@ -1,0 +1,122 @@
+#drawingWorkflow {
+  --dw-board: #142c38;
+  --dw-geometry: #b3c6cc;
+  --dw-selected: #ffad7c;
+  width: min(1220px, calc(100% - 32px));
+  max-height: 94dvh;
+  overscroll-behavior: contain;
+  padding: 0;
+  font-size: 14px;
+}
+
+#drawingWorkflow [hidden] { display: none !important; }
+.dw-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 16px 22px;
+  border-bottom: 1px solid var(--line);
+  background: var(--paper);
+}
+.dw-head .meta { margin-top: 4px; overflow-wrap: anywhere; }
+#drawingWorkflowBody { padding: 0 22px 20px; }
+.dw-error, .dw-message { padding: 11px 22px; }
+.dw-error { background: #fdf0eb; scroll-margin-top: 88px; }
+.dw-message { background: #ebf3f1; color: var(--ink); }
+
+.dw-source-bar, .dw-fields, .dw-workbar, .dw-view-head, .dw-view-tools, .dw-commit {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+}
+.dw-source-bar { padding: 14px 0; align-items: end; flex-wrap: wrap; }
+.dw-document { flex: 1 1 280px; min-width: 0; }
+#drawingWorkflow .field { margin: 0; }
+.dw-fields { align-items: end; flex-wrap: wrap; }
+.dw-fields .field { flex: 1 1 135px; min-width: 0; }
+.dw-fields .field:has(input[type="file"]), .dw-fields .field:has(#drawingWorkflowSource) { flex-grow: 2; flex-basis: 240px; }
+.dw-fields input, .dw-fields select, .dw-document select { min-width: 0; width: 100%; }
+.dw-import, .dw-record {
+  padding: 12px;
+  margin-bottom: 12px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--bg);
+}
+.dw-record p + p { margin-top: 4px; }
+.dw-workbar { flex-wrap: wrap; padding: 8px 0 0; }
+.dw-workbar .btn[aria-pressed="true"] { background: #e5efed; color: #204c4a; border-color: #9ebbb5; }
+.dw-workbar .btn:disabled, .dw-commit .btn:disabled { cursor: default; }
+.dw-guide { min-height: 20px; margin: 8px 0 10px; line-height: 1.5; color: var(--mute); }
+
+.dw-views { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.dw-view { min-width: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.dw-view-head { justify-content: space-between; padding: 5px 9px 5px 12px; flex-wrap: wrap; }
+.dw-view-head h3 { font-size: 14px; }
+.dw-view-tools { gap: 4px; }
+.dw-view-tools .iconbtn .icon { width: 17px; height: 17px; }
+.dw-view-tools button { white-space: nowrap; }
+.dw-view-tools [data-dw-labels][aria-pressed="false"] { color: var(--mute); text-decoration: line-through; }
+.dw-canvas { height: clamp(230px, 43vh, 470px); position: relative; background: var(--dw-board); }
+.dw-canvas svg { width: 100%; height: 100%; display: block; touch-action: none; user-select: none; cursor: grab; }
+.dw-canvas svg.dw-dragging, .dw-canvas svg.dw-dragging * { cursor: grabbing; }
+.dw-empty { position: absolute; inset: 0; align-content: center; text-align: center; padding: 16px; color: #c4d6dc; }
+.dw-edge, .dw-pick, .dw-pick line, .dw-proposed, .dw-withdrawn {
+  stroke: var(--dw-cad-color, var(--dw-geometry));
+  stroke-width: 1.05;
+  fill: none;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+.dw-pick { opacity: .9; }
+.dw-annotation { fill: var(--dw-cad-color, #c6d7df); pointer-events: none; }
+.dw-no-labels .dw-annotation { display: none; }
+.dw-pick.dw-selectable:is(circle), .dw-pick.dw-selectable .dw-line-hit { cursor: crosshair; }
+.dw-pick.dw-selectable:is(circle) { pointer-events: all; }
+.dw-pick .dw-line-hit { stroke: transparent; stroke-width: 9; }
+.dw-pick.dw-selectable .dw-line-hit { pointer-events: stroke; }
+.dw-pick.dw-selected, .dw-pick.dw-selectable:hover { --dw-cad-color: var(--dw-selected) !important; opacity: 1; }
+.dw-pick.dw-located { --dw-cad-color: #a7f4df !important; opacity: 1; }
+.dw-pick.dw-selected:is(circle), .dw-pick.dw-selectable:is(circle):hover { fill: #ffad7c35; stroke-width: 2; }
+.dw-pick.dw-selected line:not(.dw-line-hit), .dw-pick.dw-selectable:hover line:not(.dw-line-hit), .dw-pick.dw-located line:not(.dw-line-hit) { stroke-width: 2; }
+.dw-pick.dw-anchored { --dw-cad-color: #75e0c3 !important; }
+.dw-anchor-label { fill: #a9f5e0; stroke: var(--dw-board); stroke-width: 2; vector-effect: non-scaling-stroke; paint-order: stroke; font-weight: 700; }
+.dw-proposed { stroke: #a7f4df; stroke-width: 1.7; stroke-dasharray: 5 3; }
+.dw-withdrawn { stroke: #ffe0a5; stroke-width: 1.7; stroke-dasharray: 2 3; }
+.dw-overlay { pointer-events: none; }
+
+.dw-entity-picker, .dw-more { padding: 9px 12px; }
+.dw-entity-picker summary, .dw-more summary { cursor: pointer; font-size: 13px; }
+.dw-entity-options { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.dw-entity-options select { min-width: 0; flex: 1 1 160px; padding: 6px; border: 1px solid #becdce; border-radius: 6px; background: var(--paper); color: var(--ink); }
+.dw-view-hint { margin: 7px 0 12px; }
+.dw-selection { display: flex; gap: 14px 24px; flex-wrap: wrap; padding-bottom: 13px; font-variant-numeric: tabular-nums; }
+.dw-selection ol { display: flex; flex-wrap: wrap; gap: 3px 10px; margin: 4px 0 0; padding: 0; list-style: none; }
+.dw-selection li, .dw-selection p { color: var(--mute); font-size: 12px; overflow-wrap: anywhere; }
+.dw-selection li strong { color: var(--green); }
+
+.dw-process, .dw-more { border-top: 1px solid var(--line); }
+.dw-process { padding: 13px 0; }
+.dw-process h3 { margin-bottom: 9px; }
+.dw-process .meta { margin-top: 7px; }
+.dw-commit { margin-top: 12px; justify-content: flex-end; flex-wrap: wrap; }
+.dw-commit .check { flex: 1 1 240px; }
+.dw-preview { margin-top: 14px; padding: 12px; background: #eff5f3; border: 1px solid var(--line); border-radius: 7px; overflow: auto; }
+.dw-preview h3 { margin: 0; }
+.dw-preview-head { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
+.dw-preview table { margin: 8px 0; font-variant-numeric: tabular-nums; }
+.dw-preview td, .dw-preview th { padding: 6px 9px; }
+.dw-preview ul, .dw-more ul { margin: 6px 0; padding-inline-start: 20px; }
+.dw-withdrawal { border-top: 1px solid #c7d6d2; margin-top: 10px; padding-top: 9px; }
+.dw-withdrawal h4 { font-size: 14px; margin: 0 0 5px; }
+.dw-more { padding-inline: 0; }
+.dw-more summary { font-weight: 600; }
+.dw-more .dw-fields, .dw-more .meta { margin-top: 8px; }
+.dw-more li .link { margin-inline-start: 9px; }
+
+@media (max-width: 720px) {
+  #drawingWorkflow { width: calc(100% - 16px); }
+  .dw-head, .dw-error, .dw-message, #drawingWorkflowBody { padding-inline: 12px; }
+  .dw-views { grid-template-columns: 1fr; }
+  .dw-canvas { height: clamp(210px, 35vh, 340px); }
+}

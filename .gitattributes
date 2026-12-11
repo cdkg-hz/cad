@@ -1,0 +1,3 @@
+# The workbench fingerprints its source files by byte content.
+/web/** -text
+*.cmd text eol=crlf

@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="review-save-endpoint" content="">
+  <meta name="review-case-id" content="@@CASE_ID@@">
+  <title>@@TITLE@@</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --paper: #f1f4f2;
+      --field: #ffffff;
+      --ink: #202d2a;
+      --muted: #4c625a;
+      --rule: #b8c7be;
+      --accent: #126356;
+      --selected: #deece5;
+      font: 100%/1.5 "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif;
+      color: var(--ink);
+      background: var(--paper);
+      accent-color: var(--accent);
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body, h1, p, fieldset { margin: 0; }
+    main { width: min(100% - 2rem, 50rem); margin: auto; padding: 1.6rem 0 1.5rem; }
+    h1 { font-size: 1.92rem; line-height: 1.22; letter-spacing: -.025em; }
+    header p { color: var(--muted); margin-top: .35rem; }
+    form { margin-top: .85rem; }
+    .question { border-top: 1px solid var(--rule); padding: .62rem 0 .55rem; }
+    fieldset { border: 0; padding: 0; min-inline-size: 0; }
+    legend { padding: 0; font-size: 1.045rem; font-weight: 740; }
+    .facts { color: var(--muted); font-size: .875rem; margin: .18rem 0 .35rem; }
+    .facts strong { color: var(--ink); font-weight: 700; font-variant-numeric: tabular-nums; }
+    .options { display: flex; flex-wrap: wrap; gap: .23rem .3rem; }
+    .option { display: inline-flex; min-height: 2.05rem; gap: .32rem; align-items: center; padding: .22rem .39rem; border-radius: .3rem; font-size: .9rem; cursor: pointer; }
+    .option:hover, .option:has(input:checked) { background: var(--selected); }
+    input { margin: 0; width: .96rem; height: .96rem; flex: none; }
+    details { margin: .15rem 0 .45rem; }
+    summary { width: fit-content; padding: .15rem .1rem; color: var(--accent); cursor: pointer; font-size: .9rem; font-weight: 650; }
+    figure { margin: .35rem 0 .65rem; }
+    figure img { display: block; width: 100%; height: auto; border: 1px solid var(--rule); border-radius: .32rem; background: var(--field); }
+    figcaption, .save-note { margin-top: .25rem; font-size: .84rem; color: var(--muted); }
+    button, textarea, #reviewer { font: inherit; }
+    .notes { border-top: 1px solid var(--rule); padding-top: .65rem; }
+    .notes label { display: block; font-weight: 650; margin-bottom: .22rem; }
+    textarea { display: block; width: 100%; min-height: 2.75rem; padding: .46rem .55rem; border: 1px solid var(--rule); border-radius: .32rem; color: var(--ink); background: var(--field); resize: vertical; }
+    textarea::placeholder { color: var(--muted); opacity: 1; }
+    #reviewer { display: block; width: min(100%, 17rem); height: 2.45rem; margin-bottom: .52rem; padding: .3rem .55rem; border: 1px solid var(--rule); border-radius: .32rem; color: var(--ink); background: var(--field); }
+    .actions { display: flex; flex-wrap: wrap; gap: .35rem .75rem; align-items: center; margin-top: .58rem; }
+    button { min-height: 2.6rem; padding: .4rem .82rem; border: 1px solid var(--accent); border-radius: .32rem; color: white; background: var(--accent); font-weight: 700; cursor: pointer; }
+    button:hover { background: #104c42; }
+    button:disabled { opacity: .65; cursor: wait; }
+    #copy.secondary { background: var(--field); color: var(--accent); }
+    #status { color: var(--muted); font-size: .875rem; }
+    #copy-fallback { margin-top: .45rem; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    [hidden] { display: none !important; }
+    @media (max-width: 32rem) {
+      main { padding-top: 1rem; }
+      h1 { font-size: 1.6rem; }
+      .option { min-height: 2.35rem; }
+      .question { padding-block: .66rem; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>@@TITLE@@</h1>
+      <p>@@INTRO@@</p>
+    </header>
+    <form id="reply"@@FORM_HIDDEN@@>
+@@QUESTIONS@@
+      <div class="notes">
+        <div id="reviewer-field" hidden>
+          <label for="reviewer">填写人（可选）</label>
+          <input id="reviewer" name="reviewer" type="text" maxlength="80">
+        </div>
+        <label for="note">补充说明（可选）</label>
+        <textarea id="note" name="note" rows="1" maxlength="1500" placeholder="可填写当时依据、原图号、工艺表号或其他原因。"></textarea>
+      </div>
+      <div class="actions">
+        <button id="save" type="button" hidden>提交答复</button>
+        <button id="copy" type="submit">复制答复</button>
+        <p id="status" role="status"></p>
+      </div>
+      <p id="save-note" class="save-note">答复草稿保存在当前浏览器。发回请复制答复。</p>
+      <textarea id="copy-fallback" rows="7" readonly hidden aria-label="可手动复制的答复"></textarea>
+    </form>
+  </main>
+  <script>
+    "use strict";
+
+    const form = document.getElementById("reply");
+    const questions = [...form.querySelectorAll("[data-topic]")];
+    const copyStatus = document.getElementById("status");
+    const fallback = document.getElementById("copy-fallback");
+    const saveButton = document.getElementById("save");
+    const endpoint = document.querySelector('meta[name="review-save-endpoint"]').content;
+    const storageKey = "cad-review:" + document.querySelector('meta[name="review-case-id"]').content;
+    let requestId = "";
+
+    function draft() {
+      const fields = new FormData(form);
+      const answers = {};
+      for (const group of questions) {
+        const name = group.querySelector("input").name;
+        if (fields.has(name)) answers[name] = fields.get(name);
+      }
+      return {answers, note: fields.get("note").trim(), reviewer: fields.get("reviewer").trim()};
+    }
+
+    function persistDraft() {
+      try {
+        localStorage.setItem(storageKey, JSON.stringify({...draft(), request_id: requestId}));
+        return true;
+      } catch {
+        return false;
+      }
+    }
+
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey) || "null");
+      if (saved && saved.answers) {
+        for (const radio of form.querySelectorAll('input[type="radio"]')) {
+          radio.checked = saved.answers[radio.name] === radio.value;
+        }
+        form.elements.note.value = typeof saved.note === "string" ? saved.note : "";
+        form.elements.reviewer.value = typeof saved.reviewer === "string" ? saved.reviewer : "";
+        requestId = typeof saved.request_id === "string" ? saved.request_id : "";
+      }
+    } catch { /* Existing answers remain available through the form. */ }
+
+    const localSave = persistDraft();
+    document.getElementById("save-note").textContent = endpoint
+      ? "点「提交答复」后保存到服务器。"
+      : localSave ? "草稿保存在当前浏览器。发回请复制答复。" : "填完请复制答复发回。";
+    form.addEventListener("input", () => {
+      requestId = "";
+      copyStatus.textContent = "";
+      fallback.hidden = true;
+      persistDraft();
+    });
+    if (endpoint) {
+      saveButton.hidden = false;
+      document.getElementById("reviewer-field").hidden = false;
+      document.getElementById("copy").classList.add("secondary");
+    }
+    saveButton.addEventListener("click", async () => {
+      const values = draft();
+      if (!Object.keys(values.answers).length && !values.note) {
+        copyStatus.textContent = "选一项或写一句，再提交答复。";
+        return;
+      }
+      if (!requestId) {
+        requestId = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+          byte => byte.toString(16).padStart(2, "0")).join("");
+      }
+      persistDraft();
+      const submittedId = requestId;
+      saveButton.disabled = true;
+      copyStatus.textContent = "正在提交…";
+      try {
+        const response = await fetch(endpoint, {
+          method: "POST", headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({...values, request_id: submittedId})
+        });
+        if (!response.ok) throw new Error("submission failed");
+        const receipt = await response.json();
+        copyStatus.textContent = "已保存到服务器。回执 #" + receipt.id
+          + (requestId === submittedId ? "" : "。之后修改的内容请再次提交。");
+      } catch {
+        copyStatus.textContent = "提交失败。可以重试，也可以复制答复。";
+      } finally {
+        saveButton.disabled = false;
+      }
+    });
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const answers = questions.map((group) => group.querySelector("input:checked")?.value);
+      const note = form.elements.note.value.trim();
+      fallback.hidden = true;
+      if (!answers.some(Boolean) && !note) {
+        copyStatus.textContent = "选一项或写一句，再复制答复。";
+        questions[0]?.querySelector("input").focus();
+        return;
+      }
+      const lines = [document.title];
+      if (form.elements.reviewer.value.trim()) lines.push("填写人：" + form.elements.reviewer.value.trim());
+      questions.forEach((group, index) => {
+        lines.push(group.dataset.topic + "：" + (answers[index] || "未选择"));
+      });
+      if (note) lines.push("补充说明：" + note);
+      const text = lines.join("\n");
+      try {
+        await navigator.clipboard.writeText(text);
+        copyStatus.textContent = "已复制，可以直接粘贴发回。";
+      } catch {
+        fallback.value = text;
+        fallback.hidden = false;
+        fallback.focus();
+        fallback.select();
+        copyStatus.textContent = "答复已选中，请手动复制。";
+      }
+    });
+  </script>
+</body>
+</html>

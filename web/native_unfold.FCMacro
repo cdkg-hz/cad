@@ -1,0 +1,143 @@
+"""Generate a verified flat pattern from one exact, preselected BREP solid."""
+import json
+import math
+import os
+from pathlib import Path
+import sys
+import traceback
+
+import FreeCAD as App
+import Part
+
+folder = Path(os.environ['FOLD_NATIVE_DIR'])
+sys.path.insert(0, str(folder))
+sys.path.insert(0, os.environ['FOLD_ADDON'])
+if os.environ.get('FOLD_NETWORKX_WHEEL'):
+    sys.path.append(os.environ['FOLD_NETWORKX_WHEEL'])
+from SheetMetalNewUnfolder import BendDirection, Edge2DCleanup, EstimateThickness, SketchExtraction, unfold
+from bend_parameters import ANGLE_TOLERANCE, MEASUREMENT_DIGITS, deduction_allowance, matching_bend_rule
+
+
+def flange_contacts(shape, face, line, starts_at_vmin, point):
+    """Map the two physical tangent seams onto the transformed centerline."""
+    umin, umax, vmin, vmax = face.ParameterRange
+    start, end = [line.valueAt(t) for t in (line.FirstParameter, line.LastParameter)]
+    if not starts_at_vmin:
+        start, end = end, start
+    sides = [[], []]
+    for edge in face.Edges:
+        if not isinstance(edge.Curve, Part.Line):
+            continue
+        curve, a, b = face.curveOnSurface(edge)
+        first, last = curve.value(a), curve.value(b)
+        if abs(last.x-first.x) > 1e-7:
+            continue
+        side = min(range(2), key=lambda i: abs(first.x-(umin, umax)[i]))
+        if abs(first.x-(umin, umax)[side]) > 1e-7:
+            continue
+        # A cut end face can share a generator with the cylinder as well.
+        # Only count planar skin with the same oriented surface normal.
+        normal = face.normalAt(first.x, (first.y+last.y)/2)
+        if any(isinstance(f.Surface, Part.Plane) and f.normalAt(0, 0).dot(normal) > .999999
+               for f in shape.ancestorsOfType(edge, Part.Face)):
+            sides[side].append([point(start+(end-start)*((v-vmin)/(vmax-vmin)))
+                                for v in (first.y, last.y)])
+    return sides
+
+
+def generate():
+    cfg = json.loads((folder/'request.json').read_text(encoding='utf8'))
+    shape = Part.read(str(folder/'input.brep'))
+    if len(shape.Solids)!=1 or not shape.isValid():
+        raise ValueError('原件须是完整实体。')
+    faces = shape.Faces
+    flats = [i for i,f in enumerate(faces) if isinstance(f.Surface,Part.Plane)]
+    fixed = cfg['face']-1 if cfg['face'] else max(flats,key=lambda i:faces[i].Area)
+    if fixed not in flats:
+        raise ValueError('所选固定面不存在或不是平面。')
+    t = EstimateThickness.using_best_method(shape,fixed)
+    if abs(t-cfg['thickness'])>.01:
+        raise ValueError(f'实测厚度 {t:.3f} mm 与设定板厚不符。')
+    bends_seen = []
+
+    class Compensation:
+        def get_bend_allowance(self, direction, radius, thickness, angle):
+            inner = radius-thickness if direction==BendDirection.DOWN else radius
+            angle_deg = round(math.degrees(angle), MEASUREMENT_DIGITS)
+            deduction,source=None,''
+            if cfg.get('k') is not None:
+                length = (inner+cfg['k']*thickness)*angle
+            else:
+                rule = matching_bend_rule(cfg['rules'], inner, thickness, angle_deg, dimension_tolerance=.005,
+                                          legacy_angle_tolerance=ANGLE_TOLERANCE)
+                if rule is None:
+                    raise ValueError(f'缺少此道 {angle_deg:g}° 折弯的补偿参数（内 R {inner:.3f} mm）。')
+                deduction,source=rule['deduction'],rule.get('source','')
+                length = deduction_allowance(round(inner, MEASUREMENT_DIGITS),
+                                             round(thickness, MEASUREMENT_DIGITS), angle_deg, deduction)
+            if length is None or length <= 0 or inner < -.001:
+                raise ValueError('展开补偿产生无效长度或半径。')
+            bends_seen.append((direction, round(radius, MEASUREMENT_DIGITS), angle_deg,
+                               round(inner, MEASUREMENT_DIGITS), deduction, source))
+            return length
+
+    edges, infos = unfold(shape,fixed,Compensation())
+    if len(infos)!=cfg['expected_bends'] or not infos:
+        raise ValueError(f'识别到 {len(infos)} 道折弯，与师傅填写的 {cfg["expected_bends"]} 道不符。')
+    transform = SketchExtraction.move_to_origin(Part.makeCompound(edges),faces[fixed])
+    wires = Edge2DCleanup.clean_and_structure_geometry([e.transformed(transform) for e in edges])
+    blank = Part.makeFace(wires,'Part::FaceMakerBullseye')
+    if not blank.isValid() or len(blank.Faces)!=1 or blank.BoundBox.ZLength>.01:
+        raise ValueError('未得到单一闭合平板。')
+    outer = blank.OuterWire
+    bb = outer.optimalBoundingBox(False,False)
+    def point(p):
+        return [round(p.x-bb.XMin,5),round(p.y-bb.YMin,5)]
+    rings=[]
+    for wire in [outer]+[w for w in blank.Wires if not w.isSame(outer)]:
+        if not wire.isClosed():
+            raise ValueError('展开轮廓未闭合。')
+        pts=[point(p) for p in wire.discretize(Deflection=.002)]
+        if pts[0]!=pts[-1]:
+            pts.append(pts[0])
+        rings.append(pts)
+    bends=[]
+    for info in infos:
+        face = faces[info.source_face_index]
+        umin, umax, _, _ = face.ParameterRange
+        sweep = round(math.degrees(umax-umin), MEASUREMENT_DIGITS)
+        raw_radius = round(face.Surface.Radius, MEASUREMENT_DIGITS)
+        direction = BendDirection.from_face(face)
+        candidates = {(ri, bd, source) for d, rs, a, ri, bd, source in bends_seen
+                      if (d, rs, a) == (direction, raw_radius, sweep)}
+        if len(candidates)!=1:
+            raise ValueError('无法唯一确认该折弯面的方向、内半径和转角补偿。')
+        inner,deduction,source=next(iter(candidates))
+        line=info.line.transformed(transform)
+        contacts = flange_contacts(shape, face, line, info.starts_at_vmin, point)
+        clipped=line.common(blank)
+        if not clipped.Edges:
+            raise ValueError('未能把折弯线定位到板坯。')
+        for e in clipped.Edges:
+            if len(e.Vertexes)!=2 or not isinstance(e.Curve,Part.Line):
+                raise ValueError('折弯线几何不受支持。')
+            bends.append(dict(direction=direction.name,radius=inner,angle=sweep,
+                              deduction_mm=deduction,parameter_source=source,
+                              points=[point(v.Point) for v in e.Vertexes],
+                              contact_sides=contacts,half_allowance=info.allowance/2))
+    root = faces[fixed]
+    zero = transform.multVec(App.Vector())
+    directions = [transform.multVec(axis)-zero for axis in
+                  (App.Vector(1,0,0), App.Vector(0,1,0), App.Vector(0,0,1))]
+    frame = dict(center=list(root.CenterOfMass), normal=list(root.normalAt(0,0)), area=root.Area,
+                 matrix=[[axis.x for axis in directions], [axis.y for axis in directions]],
+                 offset=[zero.x-bb.XMin, zero.y-bb.YMin])
+    return dict(contours=rings,bends=bends,thickness=round(t,4),fixed_face=f'Face{fixed+1}',flat_frame=frame)
+
+
+try:
+    result=generate()
+except Exception as exc:
+    traceback.print_exc()
+    result={'error':'FreeCAD 展开未通过：'+str(exc)[:280]}
+(folder/'response.json').write_text(json.dumps(result,ensure_ascii=False,allow_nan=False),encoding='utf8')

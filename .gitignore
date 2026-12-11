@@ -1,0 +1,26 @@
+# CAD 源文件、业务数据和运算结果
+/project/
+/test/
+/output/
+/web/data/
+/step-sheetmetal-spike/runtime/
+/step-sheetmetal-spike/output/
+/step-sheetmetal-spike/reports/
+/step-sheetmetal-spike/reviews/
+/_tools/libredwg/
+/python/
+*.[sS][tT][eE][pP]
+*.[sS][tT][pP]
+*.[dD][wW][gG]
+*.[dD][xX][fF]
+*.[xX][lL][sS]
+*.[xX][lL][sS][xX]
+*.[fF][cC][sS][tT][dD]
+
+# 本地运行环境
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.env
+.env.*
