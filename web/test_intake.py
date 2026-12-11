@@ -10,6 +10,7 @@ from OCP.STEPControl import STEPControl_AsIs, STEPControl_Writer
 from app import create_app
 from intake import release_choices
 from intake_bom import match
+from test_guided_settings import bend_prism
 
 
 class IntakeScopeTest(unittest.TestCase):
@@ -109,11 +110,14 @@ class IntakeFlowTest(unittest.TestCase):
 
 class IntakeBendTest(unittest.TestCase):
     def test_missing_official_rule_then_order_only_deduction(self):
-        step=Path(__file__).resolve().parents[1]/'step-sheetmetal-spike/output/phase2_validation/l-bend/L.step'
         with tempfile.TemporaryDirectory() as tmp:
+            step = Path(tmp) / 'bend.step'
+            writer = STEPControl_Writer()
+            writer.Transfer(bend_prism([90]), STEPControl_AsIs)
+            writer.Write(str(step))
             c=create_app(Path(tmp),synchronous=True).test_client()
             cfg=c.get('/api/rules').json
-            cfg['rules']=[dict(material='SPCC',thickness=1.2,radius=1.2,deduction=2.0,flat=False,
+            cfg['rules']=[dict(material='SPCC',thickness=2,radius=2,deduction=2.0,flat=False,
                                single_bend=False,approved=False,source='旧样表试算')]
             self.assertEqual(c.put('/api/rules',json=cfg).status_code,200)
             with step.open('rb') as f:
